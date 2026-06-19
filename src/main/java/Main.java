@@ -10,6 +10,7 @@ public class Main {
 
         while (true) {
             System.out.print("$ ");
+            System.out.flush();
 
             if (!scanner.hasNextLine()) {
                 break;
@@ -41,7 +42,24 @@ public class Main {
                     }
                 }
             } else {
-                System.out.println(command + ": command not found");
+                String trimmedCommand = command.trim();
+
+                if (trimmedCommand.isEmpty()) {
+                    continue;
+                }
+
+                String[] commandParts = trimmedCommand.split("\\s+");
+                String commandName = commandParts[0];
+                Path executable = findExecutable(commandName);
+
+                if (executable == null) {
+                    System.out.println(commandName + ": command not found");
+                } else {
+                    Process process = new ProcessBuilder(commandParts)
+                            .inheritIO()
+                            .start();
+                    process.waitFor();
+                }
             }
         }
     }
