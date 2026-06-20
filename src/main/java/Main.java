@@ -30,9 +30,12 @@ public class Main {
                 System.out.println(currentDirectory);
             } else if (command.startsWith("cd ")) {
                 String directory = command.substring(3).trim();
-                Path targetDirectory = Path.of(directory).normalize();
+                Path requestedDirectory = Path.of(directory);
+                Path targetDirectory = requestedDirectory.isAbsolute()
+                        ? requestedDirectory.normalize()
+                        : currentDirectory.resolve(requestedDirectory).normalize();
 
-                if (targetDirectory.isAbsolute() && Files.isDirectory(targetDirectory)) {
+                if (Files.isDirectory(targetDirectory)) {
                     currentDirectory = targetDirectory.toAbsolutePath().normalize();
                 } else {
                     System.out.println("cd: " + directory + ": No such file or directory");
