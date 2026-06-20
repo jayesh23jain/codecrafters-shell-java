@@ -105,7 +105,15 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char character = input.charAt(i);
 
-            if (character == '\'' && !inDoubleQuotes) {
+            if (character == '\\' && !inSingleQuotes && !inDoubleQuotes) {
+                if (i + 1 < input.length()) {
+                    current.append(input.charAt(++i));
+                } else {
+                    current.append(character);
+                }
+                tokenStarted = true;
+                tokenQuoted = true;
+            } else if (character == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
                 tokenStarted = true;
                 tokenQuoted = true;
