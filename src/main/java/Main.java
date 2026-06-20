@@ -11,6 +11,7 @@ public class Main {
         Scanner scanner = new Scanner(System.in);
         Path currentDirectory = Path.of("").toAbsolutePath().normalize();
         int nextJobNumber = 1;
+        List<BackgroundJob> backgroundJobs = new ArrayList<>();
 
         while (true) {
             System.out.print("$ ");
@@ -20,7 +21,8 @@ public class Main {
                 break;
             }
 
-            List<ParsedArgument> parsedArguments = parseArguments(scanner.nextLine());
+            String commandLine = scanner.nextLine();
+            List<ParsedArgument> parsedArguments = parseArguments(commandLine);
 
             if (parsedArguments.isEmpty()) {
                 continue;
@@ -48,7 +50,12 @@ public class Main {
             if (command.equals("echo")) {
                 System.out.println(String.join(" ", arguments));
             } else if (command.equals("jobs")) {
-                // Background job tracking is implemented in a later stage.
+                for (BackgroundJob job : backgroundJobs) {
+                    if (job.process.isAlive()) {
+                        System.out.printf("[%d]+  %-24s%s%n",
+                                job.number, "Running", job.commandLine);
+                    }
+                }
             } else if (command.equals("pwd")) {
                 System.out.println(currentDirectory);
             } else if (command.equals("cd") && !arguments.isEmpty()) {
@@ -103,7 +110,10 @@ public class Main {
                             .start();
 
                     if (runInBackground) {
-                        System.out.println("[" + nextJobNumber++ + "] " + process.pid());
+                        int jobNumber = nextJobNumber++;
+                        backgroundJobs.add(new BackgroundJob(
+                                jobNumber, process, commandLine.trim()));
+                        System.out.println("[" + jobNumber + "] " + process.pid());
                     } else {
                         process.waitFor();
                     }
@@ -177,6 +187,18 @@ public class Main {
         private ParsedArgument(String value, boolean quoted) {
             this.value = value;
             this.quoted = quoted;
+        }
+    }
+
+    private static class BackgroundJob {
+        private final int number;
+        private final Process process;
+        private final String commandLine;
+
+        private BackgroundJob(int number, Process process, String commandLine) {
+            this.number = number;
+            this.process = process;
+            this.commandLine = commandLine;
         }
     }
 
