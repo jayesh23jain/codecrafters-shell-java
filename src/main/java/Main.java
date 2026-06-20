@@ -50,18 +50,28 @@ public class Main {
             if (command.equals("echo")) {
                 System.out.println(String.join(" ", arguments));
             } else if (command.equals("jobs")) {
-                List<BackgroundJob> runningJobs = backgroundJobs.stream()
-                        .filter(job -> job.process.isAlive())
-                        .toList();
+                List<BackgroundJob> completedJobs = new ArrayList<>();
 
-                for (int i = 0; i < runningJobs.size(); i++) {
-                    BackgroundJob job = runningJobs.get(i);
-                    char marker = i == runningJobs.size() - 1
+                for (int i = 0; i < backgroundJobs.size(); i++) {
+                    BackgroundJob job = backgroundJobs.get(i);
+                    char marker = i == backgroundJobs.size() - 1
                             ? '+'
-                            : i == runningJobs.size() - 2 ? '-' : ' ';
+                            : i == backgroundJobs.size() - 2 ? '-' : ' ';
+                    boolean running = job.process.isAlive();
+                    String status = running ? "Running" : "Done";
+                    String displayedCommand = running
+                            ? job.commandLine
+                            : job.commandLine.replaceFirst("\\s*&\\s*$", "");
                     System.out.printf("[%d]%c  %-24s%s%n",
-                            job.number, marker, "Running", job.commandLine);
+                            job.number, marker, status, displayedCommand);
+
+                    if (!running) {
+                        job.process.waitFor();
+                        completedJobs.add(job);
+                    }
                 }
+
+                backgroundJobs.removeAll(completedJobs);
             } else if (command.equals("pwd")) {
                 System.out.println(currentDirectory);
             } else if (command.equals("cd") && !arguments.isEmpty()) {
