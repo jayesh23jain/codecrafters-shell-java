@@ -9,6 +9,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
@@ -80,12 +81,14 @@ public class Main {
             PrintStream commandError = System.err;
             if (outputRedirection != null && isBuiltin(command)) {
                 commandOutput = new PrintStream(
-                        Files.newOutputStream(outputRedirection.path),
+                        openRedirectedStream(outputRedirection.path,
+                                outputRedirection.append),
                         true, StandardCharsets.UTF_8);
             }
             if (errorRedirection != null && isBuiltin(command)) {
                 commandError = new PrintStream(
-                        Files.newOutputStream(errorRedirection.path),
+                        openRedirectedStream(errorRedirection.path,
+                                errorRedirection.append),
                         true, StandardCharsets.UTF_8);
             }
 
@@ -138,14 +141,16 @@ public class Main {
                 if (executable == null) {
                     PrintStream destination = errorRedirection == null
                             ? System.err
-                            : new PrintStream(Files.newOutputStream(errorRedirection.path),
+                            : new PrintStream(openRedirectedStream(
+                                    errorRedirection.path, errorRedirection.append),
                                     true, StandardCharsets.UTF_8);
                     destination.println(command + ": command not found");
                     if (destination != System.err) {
                         destination.close();
                     }
                     if (outputRedirection != null) {
-                        Files.newOutputStream(outputRedirection.path).close();
+                        openRedirectedStream(outputRedirection.path,
+                                outputRedirection.append).close();
                     }
                 } else {
                     List<String> commandParts = new ArrayList<>();
@@ -156,10 +161,18 @@ public class Main {
                             .redirectInput(ProcessBuilder.Redirect.INHERIT);
                     builder.redirectError(errorRedirection == null
                             ? ProcessBuilder.Redirect.INHERIT
-                            : ProcessBuilder.Redirect.to(errorRedirection.path.toFile()));
+                            : errorRedirection.append
+                                    ? ProcessBuilder.Redirect.appendTo(
+                                            errorRedirection.path.toFile())
+                                    : ProcessBuilder.Redirect.to(
+                                            errorRedirection.path.toFile()));
                     builder.redirectOutput(outputRedirection == null
                             ? ProcessBuilder.Redirect.INHERIT
-                            : ProcessBuilder.Redirect.to(outputRedirection.path.toFile()));
+                            : outputRedirection.append
+                                    ? ProcessBuilder.Redirect.appendTo(
+                                            outputRedirection.path.toFile())
+                                    : ProcessBuilder.Redirect.to(
+                                            outputRedirection.path.toFile()));
                     Process process = builder.start();
 
                     if (runInBackground) {
@@ -190,7 +203,10 @@ public class Main {
             Path currentDirectory) {
         for (int i = 0; i < arguments.size(); i++) {
             ParsedArgument argument = arguments.get(i);
-            if ((argument.value.equals(">") || argument.value.equals("1>"))
+            if ((argument.value.equals(">")
+                    || argument.value.equals("1>")
+                    || argument.value.equals(">>")
+                    || argument.value.equals("1>>"))
                     && !argument.quoted) {
                 if (i + 1 >= arguments.size()) {
                     System.out.println("syntax error near unexpected token `newline'");
@@ -203,7 +219,7 @@ public class Main {
                         ? requestedPath.normalize()
                         : currentDirectory.resolve(requestedPath).normalize();
                 arguments.subList(i, i + 2).clear();
-                return new OutputRedirection(path);
+                return new OutputRedirection(path, argument.value.endsWith(">>"));
             }
         }
 
@@ -215,7 +231,8 @@ public class Main {
             Path currentDirectory) {
         for (int i = 0; i < arguments.size(); i++) {
             ParsedArgument argument = arguments.get(i);
-            boolean combinedOperator = argument.value.equals("2>") && !argument.quoted;
+            boolean combinedOperator = (argument.value.equals("2>")
+                    || argument.value.equals("2>>")) && !argument.quoted;
             boolean splitOperator = argument.value.equals("2")
                     && !argument.quoted
                     && i + 1 < arguments.size()
@@ -235,11 +252,26 @@ public class Main {
                         ? requestedPath.normalize()
                         : currentDirectory.resolve(requestedPath).normalize();
                 arguments.subList(i, targetIndex + 1).clear();
-                return new ErrorRedirection(path);
+                return new ErrorRedirection(path, argument.value.endsWith(">>"));
             }
         }
 
         return null;
+    }
+
+    private static OutputStream openRedirectedStream(Path path, boolean append)
+            throws IOException {
+        if (append) {
+            return Files.newOutputStream(path,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                    StandardOpenOption.APPEND);
+        }
+
+        return Files.newOutputStream(path,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING);
     }
 
     private static List<List<ParsedArgument>> splitPipeline(
@@ -296,7 +328,8 @@ public class Main {
                     output = stageIndex == pipeline.size() - 1
                             ? outputRedirection == null
                                     ? System.out
-                                    : Files.newOutputStream(outputRedirection.path)
+                                    : openRedirectedStream(outputRedirection.path,
+                                            outputRedirection.append)
                             : outputs.get(stageIndex);
                 } catch (IOException exception) {
                     System.err.println(exception.getMessage());
@@ -311,7 +344,7 @@ public class Main {
                                     && outputRedirection == null,
                             stageIndex == pipeline.size() - 1
                                     && errorRedirection != null
-                                    ? errorRedirection.path
+                                    ? errorRedirection
                                     : null,
                             currentDirectory);
                 } catch (Exception exception) {
@@ -360,7 +393,11 @@ public class Main {
             ProcessBuilder builder = new ProcessBuilder(command)
                     .directory(currentDirectory.toFile());
             builder.redirectError(i == pipeline.size() - 1 && errorRedirection != null
-                    ? ProcessBuilder.Redirect.to(errorRedirection.path.toFile())
+                    ? errorRedirection.append
+                            ? ProcessBuilder.Redirect.appendTo(
+                                    errorRedirection.path.toFile())
+                            : ProcessBuilder.Redirect.to(
+                                    errorRedirection.path.toFile())
                     : ProcessBuilder.Redirect.INHERIT);
             if (i == 0) {
                 builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
@@ -368,7 +405,11 @@ public class Main {
             if (i == pipeline.size() - 1) {
                 builder.redirectOutput(outputRedirection == null
                         ? ProcessBuilder.Redirect.INHERIT
-                        : ProcessBuilder.Redirect.to(outputRedirection.path.toFile()));
+                        : outputRedirection.append
+                                ? ProcessBuilder.Redirect.appendTo(
+                                        outputRedirection.path.toFile())
+                                : ProcessBuilder.Redirect.to(
+                                        outputRedirection.path.toFile()));
             }
             builders.add(builder);
         }
@@ -385,7 +426,7 @@ public class Main {
             OutputStream output,
             boolean first,
             boolean last,
-            Path errorPath,
+            ErrorRedirection errorRedirection,
             Path currentDirectory) throws Exception {
         List<String> arguments = parsedArguments.stream()
                 .map(argument -> argument.value)
@@ -393,8 +434,9 @@ public class Main {
         String command = arguments.get(0);
 
         if (isBuiltin(command)) {
-            if (errorPath != null) {
-                Files.newOutputStream(errorPath).close();
+            if (errorRedirection != null) {
+                openRedirectedStream(errorRedirection.path,
+                        errorRedirection.append).close();
             }
             runPipelineBuiltin(command, arguments.subList(1, arguments.size()),
                     output, currentDirectory);
@@ -409,9 +451,13 @@ public class Main {
 
         ProcessBuilder builder = new ProcessBuilder(arguments)
                 .directory(currentDirectory.toFile());
-        builder.redirectError(errorPath == null
+        builder.redirectError(errorRedirection == null
                 ? ProcessBuilder.Redirect.INHERIT
-                : ProcessBuilder.Redirect.to(errorPath.toFile()));
+                : errorRedirection.append
+                        ? ProcessBuilder.Redirect.appendTo(
+                                errorRedirection.path.toFile())
+                        : ProcessBuilder.Redirect.to(
+                                errorRedirection.path.toFile()));
         if (first) {
             builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
         }
@@ -564,11 +610,17 @@ public class Main {
                 }
                 arguments.add(new ParsedArgument("|", false));
             } else if (character == '>' && !inSingleQuotes && !inDoubleQuotes) {
+                boolean append = i + 1 < input.length() && input.charAt(i + 1) == '>';
+                if (append) {
+                    i++;
+                }
+                String redirectOperator = append ? ">>" : ">";
+
                 if (tokenStarted
                         && (current.toString().equals("1")
                                 || current.toString().equals("2"))
                         && !tokenQuoted) {
-                    String operator = current + ">";
+                    String operator = current + redirectOperator;
                     current.setLength(0);
                     tokenStarted = false;
                     arguments.add(new ParsedArgument(operator, false));
@@ -579,7 +631,7 @@ public class Main {
                         tokenStarted = false;
                         tokenQuoted = false;
                     }
-                    arguments.add(new ParsedArgument(">", false));
+                    arguments.add(new ParsedArgument(redirectOperator, false));
                 }
             } else {
                 current.append(character);
@@ -606,17 +658,21 @@ public class Main {
 
     private static class OutputRedirection {
         private final Path path;
+        private final boolean append;
 
-        private OutputRedirection(Path path) {
+        private OutputRedirection(Path path, boolean append) {
             this.path = path;
+            this.append = append;
         }
     }
 
     private static class ErrorRedirection {
         private final Path path;
+        private final boolean append;
 
-        private ErrorRedirection(Path path) {
+        private ErrorRedirection(Path path, boolean append) {
             this.path = path;
+            this.append = append;
         }
     }
 
