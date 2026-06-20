@@ -10,6 +10,7 @@ public class Main {
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
         Path currentDirectory = Path.of("").toAbsolutePath().normalize();
+        int nextJobNumber = 1;
 
         while (true) {
             System.out.print("$ ");
@@ -23,6 +24,15 @@ public class Main {
 
             if (parsedArguments.isEmpty()) {
                 continue;
+            }
+
+            ParsedArgument lastArgument = parsedArguments.get(parsedArguments.size() - 1);
+            boolean runInBackground = parsedArguments.size() > 1
+                    && lastArgument.value.equals("&")
+                    && !lastArgument.quoted;
+
+            if (runInBackground) {
+                parsedArguments.remove(parsedArguments.size() - 1);
             }
 
             String command = parsedArguments.get(0).value;
@@ -91,7 +101,12 @@ public class Main {
                             .directory(currentDirectory.toFile())
                             .inheritIO()
                             .start();
-                    process.waitFor();
+
+                    if (runInBackground) {
+                        System.out.println("[" + nextJobNumber++ + "] " + process.pid());
+                    } else {
+                        process.waitFor();
+                    }
                 }
             }
         }
