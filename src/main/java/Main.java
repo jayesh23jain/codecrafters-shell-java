@@ -37,6 +37,20 @@ public class Main {
                 parsedArguments.remove(parsedArguments.size() - 1);
             }
 
+            int pipeIndex = findUnquotedPipe(parsedArguments);
+
+            if (pipeIndex >= 0) {
+                if (pipeIndex == 0 || pipeIndex == parsedArguments.size() - 1) {
+                    System.out.println("syntax error near unexpected token `|'");
+                } else {
+                    executePipeline(
+                            parsedArguments.subList(0, pipeIndex),
+                            parsedArguments.subList(pipeIndex + 1, parsedArguments.size()),
+                            currentDirectory);
+                }
+                continue;
+            }
+
             String command = parsedArguments.get(0).value;
             List<String> arguments = parsedArguments.stream()
                     .skip(1)
@@ -120,6 +134,54 @@ public class Main {
         }
     }
 
+    private static int findUnquotedPipe(List<ParsedArgument> arguments) {
+        for (int i = 0; i < arguments.size(); i++) {
+            ParsedArgument argument = arguments.get(i);
+
+            if (argument.value.equals("|") && !argument.quoted) {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static void executePipeline(
+            List<ParsedArgument> leftArguments,
+            List<ParsedArgument> rightArguments,
+            Path currentDirectory) throws Exception {
+        String leftCommand = leftArguments.get(0).value;
+        String rightCommand = rightArguments.get(0).value;
+
+        if (findExecutable(leftCommand) == null) {
+            System.out.println(leftCommand + ": command not found");
+            return;
+        }
+
+        if (findExecutable(rightCommand) == null) {
+            System.out.println(rightCommand + ": command not found");
+            return;
+        }
+
+        ProcessBuilder leftBuilder = new ProcessBuilder(
+                leftArguments.stream().map(argument -> argument.value).toList())
+                .directory(currentDirectory.toFile())
+                .redirectInput(ProcessBuilder.Redirect.INHERIT)
+                .redirectError(ProcessBuilder.Redirect.INHERIT);
+        ProcessBuilder rightBuilder = new ProcessBuilder(
+                rightArguments.stream().map(argument -> argument.value).toList())
+                .directory(currentDirectory.toFile())
+                .redirectOutput(ProcessBuilder.Redirect.INHERIT)
+                .redirectError(ProcessBuilder.Redirect.INHERIT);
+
+        List<Process> processes = ProcessBuilder.startPipeline(
+                List.of(leftBuilder, rightBuilder));
+
+        for (Process process : processes) {
+            process.waitFor();
+        }
+    }
+
     private static void reapBackgroundJobs(
             List<BackgroundJob> backgroundJobs, boolean includeRunning)
             throws InterruptedException {
@@ -197,6 +259,14 @@ public class Main {
                     tokenStarted = false;
                     tokenQuoted = false;
                 }
+            } else if (character == '|' && !inSingleQuotes && !inDoubleQuotes) {
+                if (tokenStarted) {
+                    arguments.add(new ParsedArgument(current.toString(), tokenQuoted));
+                    current.setLength(0);
+                    tokenStarted = false;
+                    tokenQuoted = false;
+                }
+                arguments.add(new ParsedArgument("|", false));
             } else {
                 current.append(character);
                 tokenStarted = true;
