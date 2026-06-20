@@ -1,6 +1,8 @@
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Scanner;
 import java.util.regex.Pattern;
 
@@ -17,20 +19,30 @@ public class Main {
                 break;
             }
 
-            String command = scanner.nextLine();
+            List<ParsedArgument> parsedArguments = parseArguments(scanner.nextLine());
+
+            if (parsedArguments.isEmpty()) {
+                continue;
+            }
+
+            String command = parsedArguments.get(0).value;
+            List<String> arguments = parsedArguments.stream()
+                    .skip(1)
+                    .map(argument -> argument.value)
+                    .toList();
+
             if (command.equals("exit")) {
                 break;
             }
 
             if (command.equals("echo")) {
-                System.out.println();
-            } else if (command.startsWith("echo ")) {
-                System.out.println(command.substring(5));
+                System.out.println(String.join(" ", arguments));
             } else if (command.equals("pwd")) {
                 System.out.println(currentDirectory);
-            } else if (command.startsWith("cd ")) {
-                String directory = command.substring(3).trim();
+            } else if (command.equals("cd") && !arguments.isEmpty()) {
+                String directory = arguments.get(0);
                 String resolvedDirectory = directory.equals("~")
+                        && !parsedArguments.get(1).quoted
                         ? System.getenv("HOME")
                         : directory;
                 Path requestedDirectory = resolvedDirectory == null
@@ -45,8 +57,8 @@ public class Main {
                 } else {
                     System.out.println("cd: " + directory + ": No such file or directory");
                 }
-            } else if (command.startsWith("type ")) {
-                String commandName = command.substring(5).trim();
+            } else if (command.equals("type") && !arguments.isEmpty()) {
+                String commandName = arguments.get(0);
 
                 if (commandName.equals("echo")
                         || commandName.equals("exit")
@@ -64,19 +76,14 @@ public class Main {
                     }
                 }
             } else {
-                String trimmedCommand = command.trim();
-
-                if (trimmedCommand.isEmpty()) {
-                    continue;
-                }
-
-                String[] commandParts = trimmedCommand.split("\\s+");
-                String commandName = commandParts[0];
-                Path executable = findExecutable(commandName);
+                Path executable = findExecutable(command);
 
                 if (executable == null) {
-                    System.out.println(commandName + ": command not found");
+                    System.out.println(command + ": command not found");
                 } else {
+                    List<String> commandParts = new ArrayList<>();
+                    commandParts.add(command);
+                    commandParts.addAll(arguments);
                     Process process = new ProcessBuilder(commandParts)
                             .directory(currentDirectory.toFile())
                             .inheritIO()
@@ -84,6 +91,50 @@ public class Main {
                     process.waitFor();
                 }
             }
+        }
+    }
+
+    private static List<ParsedArgument> parseArguments(String input) {
+        List<ParsedArgument> arguments = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inSingleQuotes = false;
+        boolean tokenStarted = false;
+        boolean tokenQuoted = false;
+
+        for (int i = 0; i < input.length(); i++) {
+            char character = input.charAt(i);
+
+            if (character == '\'') {
+                inSingleQuotes = !inSingleQuotes;
+                tokenStarted = true;
+                tokenQuoted = true;
+            } else if (Character.isWhitespace(character) && !inSingleQuotes) {
+                if (tokenStarted) {
+                    arguments.add(new ParsedArgument(current.toString(), tokenQuoted));
+                    current.setLength(0);
+                    tokenStarted = false;
+                    tokenQuoted = false;
+                }
+            } else {
+                current.append(character);
+                tokenStarted = true;
+            }
+        }
+
+        if (tokenStarted) {
+            arguments.add(new ParsedArgument(current.toString(), tokenQuoted));
+        }
+
+        return arguments;
+    }
+
+    private static class ParsedArgument {
+        private final String value;
+        private final boolean quoted;
+
+        private ParsedArgument(String value, boolean quoted) {
+            this.value = value;
+            this.quoted = quoted;
         }
     }
 
