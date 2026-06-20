@@ -25,12 +25,15 @@ public class Main {
                 System.out.println();
             } else if (command.startsWith("echo ")) {
                 System.out.println(command.substring(5));
+            } else if (command.equals("pwd")) {
+                System.out.println(Path.of("").toAbsolutePath().normalize());
             } else if (command.startsWith("type ")) {
                 String commandName = command.substring(5).trim();
 
                 if (commandName.equals("echo")
                         || commandName.equals("exit")
-                        || commandName.equals("type")) {
+                        || commandName.equals("type")
+                        || commandName.equals("pwd")) {
                     System.out.println(commandName + " is a shell builtin");
                 } else {
                     Path executable = findExecutable(commandName);
