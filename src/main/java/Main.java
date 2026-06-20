@@ -37,6 +37,8 @@ public class Main {
 
             if (command.equals("echo")) {
                 System.out.println(String.join(" ", arguments));
+            } else if (command.equals("jobs")) {
+                // Background job tracking is implemented in a later stage.
             } else if (command.equals("pwd")) {
                 System.out.println(currentDirectory);
             } else if (command.equals("cd") && !arguments.isEmpty()) {
@@ -64,7 +66,8 @@ public class Main {
                         || commandName.equals("exit")
                         || commandName.equals("type")
                         || commandName.equals("pwd")
-                        || commandName.equals("cd")) {
+                        || commandName.equals("cd")
+                        || commandName.equals("jobs")) {
                     System.out.println(commandName + " is a shell builtin");
                 } else {
                     Path executable = findExecutable(commandName);
