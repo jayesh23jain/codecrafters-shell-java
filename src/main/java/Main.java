@@ -1,4 +1,11 @@
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
+import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -37,16 +44,13 @@ public class Main {
                 parsedArguments.remove(parsedArguments.size() - 1);
             }
 
-            int pipeIndex = findUnquotedPipe(parsedArguments);
+            List<List<ParsedArgument>> pipeline = splitPipeline(parsedArguments);
 
-            if (pipeIndex >= 0) {
-                if (pipeIndex == 0 || pipeIndex == parsedArguments.size() - 1) {
+            if (pipeline.size() > 1) {
+                if (pipeline.stream().anyMatch(List::isEmpty)) {
                     System.out.println("syntax error near unexpected token `|'");
                 } else {
-                    executePipeline(
-                            parsedArguments.subList(0, pipeIndex),
-                            parsedArguments.subList(pipeIndex + 1, parsedArguments.size()),
-                            currentDirectory);
+                    executePipeline(pipeline, currentDirectory);
                 }
                 continue;
             }
@@ -134,51 +138,168 @@ public class Main {
         }
     }
 
-    private static int findUnquotedPipe(List<ParsedArgument> arguments) {
-        for (int i = 0; i < arguments.size(); i++) {
-            ParsedArgument argument = arguments.get(i);
+    private static List<List<ParsedArgument>> splitPipeline(
+            List<ParsedArgument> arguments) {
+        List<List<ParsedArgument>> pipeline = new ArrayList<>();
+        List<ParsedArgument> command = new ArrayList<>();
 
+        for (ParsedArgument argument : arguments) {
             if (argument.value.equals("|") && !argument.quoted) {
-                return i;
+                pipeline.add(command);
+                command = new ArrayList<>();
+            } else {
+                command.add(argument);
             }
         }
 
-        return -1;
+        pipeline.add(command);
+        return pipeline;
     }
 
     private static void executePipeline(
-            List<ParsedArgument> leftArguments,
-            List<ParsedArgument> rightArguments,
+            List<List<ParsedArgument>> pipeline,
             Path currentDirectory) throws Exception {
-        String leftCommand = leftArguments.get(0).value;
-        String rightCommand = rightArguments.get(0).value;
+        int connectionCount = pipeline.size() - 1;
+        List<PipedInputStream> inputs = new ArrayList<>();
+        List<PipedOutputStream> outputs = new ArrayList<>();
 
-        if (findExecutable(leftCommand) == null) {
-            System.out.println(leftCommand + ": command not found");
+        for (int i = 0; i < connectionCount; i++) {
+            PipedInputStream input = new PipedInputStream(64 * 1024);
+            inputs.add(input);
+            outputs.add(new PipedOutputStream(input));
+        }
+
+        List<Thread> stages = new ArrayList<>();
+
+        for (int i = 0; i < pipeline.size(); i++) {
+            int stageIndex = i;
+            Thread stage = new Thread(() -> {
+                InputStream input = stageIndex == 0 ? null : inputs.get(stageIndex - 1);
+                OutputStream output = stageIndex == pipeline.size() - 1
+                        ? System.out
+                        : outputs.get(stageIndex);
+
+                try {
+                    runPipelineStage(
+                            pipeline.get(stageIndex), input, output,
+                            stageIndex == 0, stageIndex == pipeline.size() - 1,
+                            currentDirectory);
+                } catch (Exception exception) {
+                    System.err.println(exception.getMessage());
+                } finally {
+                    if (input != null) {
+                        try {
+                            input.close();
+                        } catch (IOException ignored) {
+                        }
+                    }
+                    if (output != System.out) {
+                        try {
+                            output.close();
+                        } catch (IOException ignored) {
+                        }
+                    }
+                }
+            });
+            stages.add(stage);
+            stage.start();
+        }
+
+        for (Thread stage : stages) {
+            stage.join();
+        }
+    }
+
+    private static void runPipelineStage(
+            List<ParsedArgument> parsedArguments,
+            InputStream input,
+            OutputStream output,
+            boolean first,
+            boolean last,
+            Path currentDirectory) throws Exception {
+        List<String> arguments = parsedArguments.stream()
+                .map(argument -> argument.value)
+                .toList();
+        String command = arguments.get(0);
+
+        if (isBuiltin(command)) {
+            runPipelineBuiltin(command, arguments.subList(1, arguments.size()),
+                    output, currentDirectory);
             return;
         }
 
-        if (findExecutable(rightCommand) == null) {
-            System.out.println(rightCommand + ": command not found");
+        if (findExecutable(command) == null) {
+            new PrintWriter(output, true, StandardCharsets.UTF_8)
+                    .println(command + ": command not found");
             return;
         }
 
-        ProcessBuilder leftBuilder = new ProcessBuilder(
-                leftArguments.stream().map(argument -> argument.value).toList())
+        ProcessBuilder builder = new ProcessBuilder(arguments)
                 .directory(currentDirectory.toFile())
-                .redirectInput(ProcessBuilder.Redirect.INHERIT)
                 .redirectError(ProcessBuilder.Redirect.INHERIT);
-        ProcessBuilder rightBuilder = new ProcessBuilder(
-                rightArguments.stream().map(argument -> argument.value).toList())
-                .directory(currentDirectory.toFile())
-                .redirectOutput(ProcessBuilder.Redirect.INHERIT)
-                .redirectError(ProcessBuilder.Redirect.INHERIT);
+        if (first) {
+            builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
+        }
+        if (last) {
+            builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+        }
 
-        List<Process> processes = ProcessBuilder.startPipeline(
-                List.of(leftBuilder, rightBuilder));
+        Process process = builder.start();
+        Thread inputPump = null;
+        if (!first) {
+            inputPump = new Thread(() -> {
+                try (OutputStream processInput = process.getOutputStream()) {
+                    input.transferTo(processInput);
+                } catch (IOException ignored) {
+                }
+            });
+            inputPump.start();
+        }
 
-        for (Process process : processes) {
-            process.waitFor();
+        if (!last) {
+            try {
+                process.getInputStream().transferTo(output);
+            } catch (IOException ignored) {
+                process.getInputStream().close();
+            }
+        }
+
+        process.waitFor();
+        if (inputPump != null) {
+            inputPump.join();
+        }
+    }
+
+    private static boolean isBuiltin(String command) {
+        return command.equals("echo")
+                || command.equals("exit")
+                || command.equals("type")
+                || command.equals("pwd")
+                || command.equals("cd")
+                || command.equals("jobs");
+    }
+
+    private static void runPipelineBuiltin(
+            String command,
+            List<String> arguments,
+            OutputStream output,
+            Path currentDirectory) {
+        PrintWriter writer = new PrintWriter(output, true, StandardCharsets.UTF_8);
+
+        if (command.equals("echo")) {
+            writer.println(String.join(" ", arguments));
+        } else if (command.equals("pwd")) {
+            writer.println(currentDirectory);
+        } else if (command.equals("type") && !arguments.isEmpty()) {
+            String commandName = arguments.get(0);
+            if (isBuiltin(commandName)) {
+                writer.println(commandName + " is a shell builtin");
+            } else {
+                Path executable = findExecutable(commandName);
+                writer.println(executable == null
+                        ? commandName + ": not found"
+                        : commandName + " is " + executable);
+            }
         }
     }
 
