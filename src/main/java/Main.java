@@ -696,6 +696,7 @@ public class Main {
         }
 
         String[] directories = pathValue.split(
+            
                 Pattern.quote(File.pathSeparator), -1);
 
         for (String directory : directories) {
