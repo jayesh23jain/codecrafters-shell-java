@@ -50,11 +50,17 @@ public class Main {
             if (command.equals("echo")) {
                 System.out.println(String.join(" ", arguments));
             } else if (command.equals("jobs")) {
-                for (BackgroundJob job : backgroundJobs) {
-                    if (job.process.isAlive()) {
-                        System.out.printf("[%d]+  %-24s%s%n",
-                                job.number, "Running", job.commandLine);
-                    }
+                List<BackgroundJob> runningJobs = backgroundJobs.stream()
+                        .filter(job -> job.process.isAlive())
+                        .toList();
+
+                for (int i = 0; i < runningJobs.size(); i++) {
+                    BackgroundJob job = runningJobs.get(i);
+                    char marker = i == runningJobs.size() - 1
+                            ? '+'
+                            : i == runningJobs.size() - 2 ? '-' : ' ';
+                    System.out.printf("[%d]%c  %-24s%s%n",
+                            job.number, marker, "Running", job.commandLine);
                 }
             } else if (command.equals("pwd")) {
                 System.out.println(currentDirectory);
