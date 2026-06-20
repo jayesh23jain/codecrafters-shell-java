@@ -159,6 +159,15 @@ public class Main {
     private static void executePipeline(
             List<List<ParsedArgument>> pipeline,
             Path currentDirectory) throws Exception {
+        boolean allExternal = pipeline.stream()
+                .map(command -> command.get(0).value)
+                .noneMatch(Main::isBuiltin);
+
+        if (allExternal) {
+            executeExternalPipeline(pipeline, currentDirectory);
+            return;
+        }
+
         int connectionCount = pipeline.size() - 1;
         List<PipedInputStream> inputs = new ArrayList<>();
         List<PipedOutputStream> outputs = new ArrayList<>();
@@ -207,6 +216,39 @@ public class Main {
 
         for (Thread stage : stages) {
             stage.join();
+        }
+    }
+
+    private static void executeExternalPipeline(
+            List<List<ParsedArgument>> pipeline,
+            Path currentDirectory) throws Exception {
+        List<ProcessBuilder> builders = new ArrayList<>();
+
+        for (int i = 0; i < pipeline.size(); i++) {
+            List<String> command = pipeline.get(i).stream()
+                    .map(argument -> argument.value)
+                    .toList();
+
+            if (findExecutable(command.get(0)) == null) {
+                System.out.println(command.get(0) + ": command not found");
+                return;
+            }
+
+            ProcessBuilder builder = new ProcessBuilder(command)
+                    .directory(currentDirectory.toFile())
+                    .redirectError(ProcessBuilder.Redirect.INHERIT);
+            if (i == 0) {
+                builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
+            }
+            if (i == pipeline.size() - 1) {
+                builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            }
+            builders.add(builder);
+        }
+
+        List<Process> processes = ProcessBuilder.startPipeline(builders);
+        for (Process process : processes) {
+            process.waitFor();
         }
     }
 
