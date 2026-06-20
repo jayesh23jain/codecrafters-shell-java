@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 public class Main {
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
+        Path currentDirectory = Path.of("").toAbsolutePath().normalize();
 
         while (true) {
             System.out.print("$ ");
@@ -26,14 +27,24 @@ public class Main {
             } else if (command.startsWith("echo ")) {
                 System.out.println(command.substring(5));
             } else if (command.equals("pwd")) {
-                System.out.println(Path.of("").toAbsolutePath().normalize());
+                System.out.println(currentDirectory);
+            } else if (command.startsWith("cd ")) {
+                String directory = command.substring(3).trim();
+                Path targetDirectory = Path.of(directory).normalize();
+
+                if (targetDirectory.isAbsolute() && Files.isDirectory(targetDirectory)) {
+                    currentDirectory = targetDirectory.toAbsolutePath().normalize();
+                } else {
+                    System.out.println("cd: " + directory + ": No such file or directory");
+                }
             } else if (command.startsWith("type ")) {
                 String commandName = command.substring(5).trim();
 
                 if (commandName.equals("echo")
                         || commandName.equals("exit")
                         || commandName.equals("type")
-                        || commandName.equals("pwd")) {
+                        || commandName.equals("pwd")
+                        || commandName.equals("cd")) {
                     System.out.println(commandName + " is a shell builtin");
                 } else {
                     Path executable = findExecutable(commandName);
@@ -59,6 +70,7 @@ public class Main {
                     System.out.println(commandName + ": command not found");
                 } else {
                     Process process = new ProcessBuilder(commandParts)
+                            .directory(currentDirectory.toFile())
                             .inheritIO()
                             .start();
                     process.waitFor();
