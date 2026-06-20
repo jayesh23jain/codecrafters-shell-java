@@ -82,7 +82,7 @@ public class Main {
                     System.out.println(command + ": command not found");
                 } else {
                     List<String> commandParts = new ArrayList<>();
-                    commandParts.add(executable.toString());
+                    commandParts.add(command);
                     commandParts.addAll(arguments);
                     Process process = new ProcessBuilder(commandParts)
                             .directory(currentDirectory.toFile())
