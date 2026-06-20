@@ -98,17 +98,24 @@ public class Main {
         List<ParsedArgument> arguments = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inSingleQuotes = false;
+        boolean inDoubleQuotes = false;
         boolean tokenStarted = false;
         boolean tokenQuoted = false;
 
         for (int i = 0; i < input.length(); i++) {
             char character = input.charAt(i);
 
-            if (character == '\'') {
+            if (character == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
                 tokenStarted = true;
                 tokenQuoted = true;
-            } else if (Character.isWhitespace(character) && !inSingleQuotes) {
+            } else if (character == '"' && !inSingleQuotes) {
+                inDoubleQuotes = !inDoubleQuotes;
+                tokenStarted = true;
+                tokenQuoted = true;
+            } else if (Character.isWhitespace(character)
+                    && !inSingleQuotes
+                    && !inDoubleQuotes) {
                 if (tokenStarted) {
                     arguments.add(new ParsedArgument(current.toString(), tokenQuoted));
                     current.setLength(0);
