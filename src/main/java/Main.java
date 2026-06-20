@@ -14,6 +14,7 @@ public class Main {
         List<BackgroundJob> backgroundJobs = new ArrayList<>();
 
         while (true) {
+            reapBackgroundJobs(backgroundJobs, false);
             System.out.print("$ ");
             System.out.flush();
 
@@ -50,28 +51,7 @@ public class Main {
             if (command.equals("echo")) {
                 System.out.println(String.join(" ", arguments));
             } else if (command.equals("jobs")) {
-                List<BackgroundJob> completedJobs = new ArrayList<>();
-
-                for (int i = 0; i < backgroundJobs.size(); i++) {
-                    BackgroundJob job = backgroundJobs.get(i);
-                    char marker = i == backgroundJobs.size() - 1
-                            ? '+'
-                            : i == backgroundJobs.size() - 2 ? '-' : ' ';
-                    boolean running = job.process.isAlive();
-                    String status = running ? "Running" : "Done";
-                    String displayedCommand = running
-                            ? job.commandLine
-                            : job.commandLine.replaceFirst("\\s*&\\s*$", "");
-                    System.out.printf("[%d]%c  %-24s%s%n",
-                            job.number, marker, status, displayedCommand);
-
-                    if (!running) {
-                        job.process.waitFor();
-                        completedJobs.add(job);
-                    }
-                }
-
-                backgroundJobs.removeAll(completedJobs);
+                reapBackgroundJobs(backgroundJobs, true);
             } else if (command.equals("pwd")) {
                 System.out.println(currentDirectory);
             } else if (command.equals("cd") && !arguments.isEmpty()) {
@@ -136,6 +116,38 @@ public class Main {
                 }
             }
         }
+    }
+
+    private static void reapBackgroundJobs(
+            List<BackgroundJob> backgroundJobs, boolean includeRunning)
+            throws InterruptedException {
+        List<BackgroundJob> completedJobs = new ArrayList<>();
+
+        for (int i = 0; i < backgroundJobs.size(); i++) {
+            BackgroundJob job = backgroundJobs.get(i);
+            boolean running = job.process.isAlive();
+
+            if (running && !includeRunning) {
+                continue;
+            }
+
+            char marker = i == backgroundJobs.size() - 1
+                    ? '+'
+                    : i == backgroundJobs.size() - 2 ? '-' : ' ';
+            String status = running ? "Running" : "Done";
+            String displayedCommand = running
+                    ? job.commandLine
+                    : job.commandLine.replaceFirst("\\s*&\\s*$", "");
+            System.out.printf("[%d]%c  %-24s%s%n",
+                    job.number, marker, status, displayedCommand);
+
+            if (!running) {
+                job.process.waitFor();
+                completedJobs.add(job);
+            }
+        }
+
+        backgroundJobs.removeAll(completedJobs);
     }
 
     private static List<ParsedArgument> parseArguments(String input) {
