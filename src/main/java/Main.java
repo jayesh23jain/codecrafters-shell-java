@@ -30,7 +30,12 @@ public class Main {
                 System.out.println(currentDirectory);
             } else if (command.startsWith("cd ")) {
                 String directory = command.substring(3).trim();
-                Path requestedDirectory = Path.of(directory);
+                String resolvedDirectory = directory.equals("~")
+                        ? System.getenv("HOME")
+                        : directory;
+                Path requestedDirectory = resolvedDirectory == null
+                        ? Path.of(directory)
+                        : Path.of(resolvedDirectory);
                 Path targetDirectory = requestedDirectory.isAbsolute()
                         ? requestedDirectory.normalize()
                         : currentDirectory.resolve(requestedDirectory).normalize();
