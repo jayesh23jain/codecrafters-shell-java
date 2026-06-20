@@ -113,6 +113,15 @@ public class Main {
                 }
                 tokenStarted = true;
                 tokenQuoted = true;
+            } else if (character == '\\' && inDoubleQuotes) {
+                if (i + 1 < input.length()
+                        && (input.charAt(i + 1) == '"' || input.charAt(i + 1) == '\\')) {
+                    current.append(input.charAt(++i));
+                } else {
+                    current.append(character);
+                }
+                tokenStarted = true;
+                tokenQuoted = true;
             } else if (character == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
                 tokenStarted = true;
